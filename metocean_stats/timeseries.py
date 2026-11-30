@@ -1452,6 +1452,7 @@ class TimeSeries:
         method: "list[str] | None" = None,
         confidence: float = 0.95,
         intercept: bool = True,
+        intercept_at: typing.Literal["start", "center", "end"] = "center",
         per: int = 100,
         sectors: "int | None" = None,
         seasons: "dict[str, list[int]] | None" = None,
@@ -1498,6 +1499,15 @@ class TimeSeries:
         intercept : bool, default True
             Whether to include the intercept in the output for OLS and
             Theil-Sen.
+        intercept_at : {"start", "center", "end"}, default "center"
+            Which year of each group's own fitted years the intercept is
+            measured at: the earliest year ("start"), the mean year
+            ("center"), or the latest year ("end"). Fitting against raw
+            calendar years (e.g. ~2000) and reporting the intercept at
+            year 0 would amplify tiny slope noise into huge, meaningless
+            numbers, so the fit is always done against years shifted to
+            this reference point instead. Slopes are unaffected (fitting
+            is translation-invariant).
         per : int, default 100
             Scale slopes to this number of years. E.g. ``per=100`` reports
             [unit / 100 years], ``per=10`` reports [unit / decade]. Does not
@@ -1575,6 +1585,11 @@ class TimeSeries:
                 f"'confidence' must be between 0.5 and 1.0, got {confidence}."
             )
 
+        if intercept_at not in ("start", "center", "end"):
+            raise ValueError(
+                f"intercept_at must be 'start', 'center', or 'end', got {intercept_at!r}."
+            )
+
         var = self._resolve_variable(variable, default=self.primary)
         col = var.col
         u   = var.unit
@@ -1595,6 +1610,24 @@ class TimeSeries:
             "kendall_tau":    "Kendall τ",
             "kendall_p":      "Kendall p",
         }
+
+        # ------------------------------------------------------------------ #
+        # Reference year -- regressions below are fit against (year -       #
+        # ref_year) rather than the raw calendar year, so the intercept     #
+        # means "fitted value in ref_year", not a nonsensical extrapolation #
+        # back to year 0 CE (raw calendar years are ~2000, so an intercept  #
+        # fit on unshifted x is the value ~2000 years in the past --        #
+        # amplifying any tiny slope noise into huge, meaningless numbers).  #
+        # Slopes are unaffected by this shift (translation-invariant).      #
+        # `ref_year` is picked per group, from that group's own fitted      #
+        # years, per `intercept_at`.                                        #
+        # ------------------------------------------------------------------ #
+        def _reference_year(years: "np.ndarray") -> float:
+            if intercept_at == "start":
+                return float(years.min())
+            if intercept_at == "end":
+                return float(years.max())
+            return float(years.mean())
 
         # ------------------------------------------------------------------ #
         # Statistic helper                                                     #
@@ -1649,7 +1682,7 @@ class TimeSeries:
                 )
                 return _nan_row()
 
-            x   = yearly.index.values.astype(float)
+            x   = yearly.index.values.astype(float) - _reference_year(yearly.index.values.astype(float))
             y   = yearly.values.astype(float)
             row = {}
 
