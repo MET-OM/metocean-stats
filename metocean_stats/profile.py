@@ -828,6 +828,76 @@ class ProfileTimeSeries:
         )
         return df
 
+    def _resolve_profile_series(
+        self, var: str, level_dim: str, level: float, interp: str = "nearest",
+    ) -> tuple[float, pd.Series]:
+        """
+        Resolve one profile variable onto a single level, as a genuine
+        per-timestamp Series -- not a reduced statistic.
+
+        Goes straight through xarray's own level-coordinate lookup
+        (`.sel(..., method="nearest")` or `.interp(...)`) rather than
+        building a time x level pandas DataFrame and transposing it (as
+        `to_timeseries._at_level` and an earlier version of this method
+        did) -- that route works in the common case but can trip over
+        pandas DataFrame-construction edge cases for some level
+        coordinates (e.g. ones with duplicate or oddly-typed values).
+        Going through xarray directly avoids that whole surface and is
+        cheaper besides, since it only ever touches the one requested
+        level rather than materialising every level's column first.
+
+        Parameters
+        ----------
+        var : str
+            Profile variable to resolve.
+        level_dim : str
+            `var`'s level dimension.
+        level : float
+            Level to resolve, as any numeric value.
+        interp : {"nearest", "linear", "quadratic", "cubic", ...}
+            "nearest" (the default) selects the closest existing level
+            via `xr.DataArray.sel(method="nearest")` -- the resolved
+            level reported back is that actual existing level, not
+            necessarily `level` itself. Anything else interpolates
+            per-timestamp between the two bracketing levels via
+            `xr.DataArray.interp(method=interp)` (itself backed by
+            `scipy.interpolate`, so it accepts the same method names
+            `_resolve_level_axis` does); the resolved level reported
+            back is then `level` itself, since the result is a genuine
+            new interpolated series. Raises if `level` falls outside
+            the coordinate's range and `interp` is not "nearest" --
+            extrapolation is not attempted, matching
+            `_resolve_level_axis`'s own behaviour.
+
+        Returns
+        -------
+        tuple[float, pd.Series]
+            The resolved level value actually used, and a time-indexed
+            Series of `var`'s values there.
+        """
+        da = self.ds[var]
+        coord_vals = da.coords[level_dim].values
+
+        if interp == "nearest":
+            selected = da.sel({level_dim: level}, method="nearest")
+            resolved_level = float(selected.coords[level_dim].values)
+        else:
+            lo, hi = float(np.nanmin(coord_vals)), float(np.nanmax(coord_vals))
+            if level < lo or level > hi:
+                raise ValueError(
+                    f"Requested level={level!r} falls outside the "
+                    f"available range [{lo:g}, {hi:g}] for dimension "
+                    f"'{level_dim}' and interp={interp!r} does not "
+                    "extrapolate. Use interp='nearest', or request a "
+                    "level within range."
+                )
+            selected = da.interp({level_dim: level}, method=interp)
+            resolved_level = float(level)
+
+        series = selected.to_series()
+        series.name = var
+        return resolved_level, series
+
     def _resolve_profile_levels_uv(
         self,
         var: str,
@@ -1508,6 +1578,201 @@ class ProfileTimeSeries:
             _extend_xlim_to_zero(ax)
             _extend_ylim_to_zero(ax)
         return ax_arr
+
+    # ---------------------------------------------------------------------- #
+    # Non-exceedance tables
+    # ---------------------------------------------------------------------- #
+
+    def table_non_exceedance(
+        self,
+        level: float,
+        var: str | None = None,
+        by: Literal["month", "season", "direction", "year"] = "month",
+        thresholds: list[float] | None = None,
+        step: float | None = None,
+        direction: str | None = None,
+        sectors: int | list[float] = 12,
+        seasons: dict[str, list[int]] | None = None,
+        rounding: int | None = None,
+        interp: str = "nearest",
+    ) -> pd.DataFrame:
+        """
+        Non-exceedance table, P(X <= x) in percent, for one profile
+        variable at one level, grouped by month, season, direction, or
+        year.
+
+        This is the profile counterpart of `TimeSeries.nonexceedance`
+        and follows its convention and output exactly -- see that
+        method's docstring for the full definition of thresholds,
+        grouping and the joint-vs-conditional distinction for
+        by="direction". The one addition here is `level`: `var` (and,
+        for by="direction", the direction variable) is first resolved
+        onto one level via `_resolve_profile_series` -- the same
+        mechanism `plot_return_value_comparison`/
+        `plot_return_value_confidence` use for single-level diagnostics
+        -- and everything after that proceeds exactly as
+        `TimeSeries.nonexceedance` does on the resolved series.
+
+        Convention
+        ----------
+        For by="direction", values are P(dir=d and X <= x): the
+        conditional CDF scaled by the sector frequency. The threshold at
+        or above the resolved series' maximum gives P(dir=d) in each
+        sector column. The "All" column is the marginal CDF.
+        For other groupings, values are P(X <= x | group). The
+        threshold at or above the resolved series' maximum gives 100 in
+        each group.
+
+        Unlike `statistics`/`table_return_values`, this only ever
+        resolves and tabulates one level per call rather than
+        broadcasting across every level at once -- threshold spacing is
+        derived from that level's own data range, so it legitimately
+        differs from one level to the next and can't share a single
+        table's rows the way a scalar-per-level quantity (return value,
+        statistic) can. Call this once per level of interest, e.g.
+        looping over `pts.levels()`.
+
+        Parameters
+        ----------
+        level : float
+            Level to tabulate, as any numeric value -- not necessarily
+            one present on `var`'s level coordinate. See `interp`.
+        var : str, optional
+            Name of the profile variable to tabulate (must be in
+            `self.profile_vars`). Defaults to `self.primary.col`.
+        by : {"month", "season", "direction", "year"}, default "month"
+            Grouping strategy.
+        thresholds : list[float], optional
+            Exceedance thresholds. Defaults to evenly spaced values from
+            0 to the resolved series' max, with step inferred from the
+            data range (or `step`, if given). Thresholds at or below the
+            resolved series' min are dropped -- P(X <= t) is trivially 0
+            there.
+        step : float, optional
+            Step size for auto-generated thresholds. Ignored if
+            `thresholds` is given.
+        direction : str, optional
+            Profile variable to use as direction when by="direction".
+            Falls back to `self.direction` if not given; raises if
+            neither is available. Resolved onto the same level as `var`
+            (via the same `interp`), so sector assignment always
+            matches the timestamps actually tabulated.
+        sectors : int or list[float], default 12
+            Number of directional sectors, or explicit sector edges.
+            Only used when by="direction".
+        seasons : dict[str, list[int]], optional
+            Custom season -> month-list map. Only used when by="season".
+        rounding : int, optional
+            If given, number of decimal places to floor each value to.
+            Values are always rounded down, never to the nearest, since
+            non-exceedance probabilities must be conservative. Table is
+            returned as strings in that case, with "100" (no decimals)
+            for values that floor to 100.
+        interp : {"nearest", "linear", "quadratic", "cubic", ...}
+            How to resolve `level` against the level coordinate actually
+            present. "nearest" (the default) uses the closest level's
+            data unchanged; anything else interpolates the raw
+            per-timestamp values between the two bracketing levels
+            before tabulating. See `_resolve_level_axis`.
+
+        Returns
+        -------
+        pd.DataFrame
+            Thresholds as index (name = `var`'s short label), groups +
+            "All" as columns (name = `by`). Values in percent (float),
+            or as rounded-down strings if `rounding` is given.
+
+        Examples
+        --------
+        .. code-block:: python
+
+            for level in pts.levels():
+                tbl = pts.table_non_exceedance(level, var="magnitude", step=0.1)
+                print(f"Depth {level:.1f} m")
+                print(tbl)
+        """
+        if var is None:
+            var = self.primary.col
+        if var not in self.profile_vars:
+            raise ValueError(
+                f"'{var}' is not a recognised profile variable. "
+                f"Available: {self.profile_vars}"
+            )
+        if by not in ("month", "season", "direction", "year"):
+            raise ValueError(
+                f"'by' must be one of 'month', 'season', 'direction', "
+                f"'year'. Got '{by}'."
+            )
+
+        level_dim = [d for d in self.ds[var].dims if d != self.time_dim][0]
+        resolved_level, s_all = self._resolve_profile_series(var, level_dim, level, interp)
+        s_all = s_all.dropna()
+        n_all = len(s_all)
+        if n_all == 0:
+            raise ValueError(
+                f"No non-NaN data for '{var}' at level={level!r} "
+                f"(resolved to {resolved_level!r})."
+            )
+
+        var_meta = self._variables[var]
+
+        # --- thresholds ------------------------------------------------- #
+        if thresholds is None:
+            _step = step or infer_step(s_all)
+            thresholds = np.arange(0, s_all.max() + _step, _step)
+        thresholds = [t for t in thresholds if t > s_all.min()]
+
+        # --- groups ------------------------------------------------------ #
+        if by == "direction":
+            dir_var = self._require_direction("table_non_exceedance", direction)
+            dir_level_dim = [d for d in self.ds[dir_var].dims if d != self.time_dim][0]
+            if dir_level_dim != level_dim:
+                raise ValueError(
+                    f"direction variable '{dir_var}' does not vary over "
+                    f"level dimension '{level_dim}', so it cannot be "
+                    f"used to group '{var}' (which does) by direction."
+                )
+            _, dir_series = self._resolve_profile_series(
+                dir_var, dir_level_dim, level, interp
+            )
+            frame = pd.concat([s_all, dir_series.rename(dir_var)], axis=1).dropna()
+            meta = groupby_with_metadata(
+                frame, by="direction", var=var, var_dir=dir_var,
+                sectors=sectors, observed=True,
+            )
+        else:
+            frame = s_all.to_frame()
+            meta = groupby_with_metadata(frame, by=by, var=var, seasons=seasons)
+
+        groups = dict(zip(meta["label"], meta["data"]))
+
+        # --- compute, following TimeSeries.nonexceedance's own joint vs. #
+        # conditional convention exactly ---------------------------------- #
+        joint = by == "direction"
+        result = {}
+        for label, grp in groups.items():
+            grp = grp.dropna()
+            if joint:
+                sector_freq = len(grp) / n_all
+                result[label] = [100 * (grp <= t).mean() * sector_freq for t in thresholds]
+            else:
+                result[label] = [100 * (grp <= t).mean() for t in thresholds]
+        result["All"] = [100 * (s_all <= t).mean() for t in thresholds]
+
+        index_labels = [f"<{t:.10g}" for t in thresholds]
+        table = pd.DataFrame(result, index=pd.Index(index_labels, name=var_meta.short_label))
+        table.columns.name = by
+
+        if rounding is not None:
+            def floor_to_str(x, decimals):
+                if (100 - x) < 0.0001:
+                    return "100"
+                factor = 10 ** decimals
+                floored = np.floor(x * factor) / factor
+                return f"{floored:.{decimals}f}"
+            table = table.map(lambda x: floor_to_str(x, rounding))
+
+        return table
 
     def plot_rose(
         self,
@@ -2537,6 +2802,136 @@ class ProfileEVA:
             _extend_xlim_to_zero(ax)
             _extend_ylim_to_zero(ax)
         return ax_arr
+
+    def table_model_parameters(
+        self,
+        parameter: str,
+        grouping: Literal["monthly", "sectors"],
+        method: str,
+        dist: str,
+        levels: list[float] | None = None,
+        interp: str = "nearest",
+    ) -> pd.DataFrame:
+        """
+        Fitted-parameter table for one parameter, with level on the
+        index and month/sector on the columns.
+
+        This is UnivariateEVA.table_model_parameters turned sideways,
+        the same way `table_return_values` turns
+        UnivariateEVA.table_return_values_final sideways: that method
+        fixes one level (it only ever sees one series) and puts
+        month/sector (plus the omni/yearly row) on its index, fitted
+        parameters on its columns. Here there are multiple levels, so
+        the axis that used to hold month/sector subsets now holds
+        levels instead -- and the parameter becomes something you fix
+        per call, since a record usually has more parameters worth
+        comparing (Shape, Location, Scale, and method-dependent extras)
+        than it's useful to cram into one table at once.
+
+        Built by calling `UnivariateEVA.table_model_parameters` on each
+        level's model and pulling out the one requested parameter's
+        column -- not reimplemented, so the underlying fitting always
+        stays whatever UnivariateEVA does internally.
+
+        Parameters
+        ----------
+        parameter : str
+            The single fitted-parameter column to tabulate -- "Shape",
+            "Location", and "Scale" are always available; "Threshold"
+            and "Peaks per year" are additionally available for
+            method="POT", and "Entries per year" for method="IDM".
+            Must appear, spelled exactly the way UnivariateEVA labels
+            it, in the columns produced by
+            `UnivariateEVA.table_model_parameters` for this
+            `(method, dist)`.
+        grouping : {"monthly", "sectors"}
+            Passed straight through (as "month"/"direction") to
+            `UnivariateEVA.table_model_parameters` for each level.
+            Unlike `table_return_values` there is no "omni" option here
+            -- `UnivariateEVA.table_model_parameters` itself has no
+            "all" grouping, only "month" and "direction", each of which
+            already includes the omni model as its own "Yearly"/"Omni"
+            row.
+        method : str
+            "AM", "POT", or "IDM" -- passed straight through.
+        dist : str
+            Distribution name (shorthand or full scipy name) -- passed
+            straight through.
+        levels : list[float], optional
+            Levels to report, as any numeric values -- not necessarily
+            ones that were fitted. Resolved against whichever levels
+            ended up fitted and tabulated, according to `interp`. None
+            (the default) returns one row per fitted level (every level
+            with a fitted model for this `(method, dist)`, skipped with
+            a warning otherwise, exactly as in `table_return_values`).
+        interp : {"nearest", "linear", "quadratic", "cubic", ...}
+            How to resolve a requested level in `levels` that wasn't
+            itself fitted. "nearest" (the default) reports whichever
+            fitted level's row is closest; anything else interpolates
+            numerically between fitted levels' values via
+            pandas/scipy. Ignored if `levels` is None. See
+            `_resolve_level_axis` for details.
+
+        Returns
+        -------
+        pd.DataFrame
+            Index = level values, named by the level axis label (e.g.
+            "Height (m)"), columns = month/sector labels plus the
+            "Yearly"/"Omni" aggregate column UnivariateEVA always adds.
+            Values are the requested parameter's fitted value, sourced
+            by column from the corresponding subset's actual model,
+            exactly as `UnivariateEVA.table_model_parameters`'s own
+            columns are.
+
+        Examples
+        --------
+        .. code-block:: python
+
+            pts.EVA.get_extremes(errors="ignore")
+            pts.EVA.fit(AM_dist=["GEV"], errors="ignore")
+            pts.EVA.table_model_parameters("Scale", "monthly", "AM", "GEV")
+        """
+        by = {"monthly": "month", "sectors": "direction"}[grouping]
+        target_levels = list(self.models)
+
+        rows = {}
+        skipped = []
+        for level in target_levels:
+            if level not in self.models or not self.models[level]._fitted_models:
+                skipped.append(level)
+                continue
+            level_table = self.models[level].table_model_parameters(
+                by=by, method=method, dist=dist,
+            )
+            if parameter not in level_table.columns:
+                raise ValueError(
+                    f"parameter={parameter!r} is not in the columns "
+                    f"returned by UnivariateEVA for level={level!r} "
+                    f"(columns: {list(level_table.columns)}). Check the "
+                    "spelling, and that it applies to method="
+                    f"{method!r} (e.g. 'Threshold' only applies to POT)."
+                )
+            rows[level] = level_table[parameter]
+
+        if skipped:
+            warnings.warn(
+                f"Skipped level(s) {skipped}: no fitted model for "
+                f"({method}, {dist}) at this level. Call "
+                "get_extremes() and fit() first -- both always run "
+                "every level, so a missing model usually means that "
+                f"({method}, {dist}) failed to fit at this level.",
+                UserWarning,
+                stacklevel=2,
+            )
+        if not rows:
+            raise ValueError(
+                "No level had a fitted model to tabulate -- call "
+                "get_extremes() and fit() first."
+            )
+
+        table = pd.DataFrame(rows).T
+        table.index.name = self._pts._level_axis_label(self.level_dim)
+        return _resolve_level_axis(table, levels, interp)
 
     def _nearest_fitted_level(self, level: float) -> float:
         """Closest level with at least one fitted model, or raise."""
