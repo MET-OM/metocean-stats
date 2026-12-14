@@ -2542,7 +2542,7 @@ class ProfileEVA:
         pd.DataFrame
             Index = level values, named by the level axis label (e.g.
             "Height (m)"), columns =
-            month/sector labels (or a single "Omni" column if
+            month/sector labels (or a single "All" column if
             grouping="omni"). Values are return-value estimates for the
             requested return period, sourced by column from the
             corresponding *grouping subset's* actual model, exactly as
@@ -2664,9 +2664,9 @@ class ProfileEVA:
             each subplot.
         grouping : {"omni", "monthly", "sectors"}
             Which set of subplots to draw -- one subplot per month (12),
-            one per sector, or a single "Omni" subplot with no
-            month/sector split.
-            For "monthly"/"sectors", the aggregate "Yearly"/"Omni"
+            one per sector, or a single subplot with no month/sector
+            split.
+            For "monthly"/"sectors", the aggregate "All"/"Omni"
             column that `table_return_values` includes for those
             groupings is dropped here -- every month/sector already gets
             its own subplot, so a 13th/extra aggregate subplot isn't
@@ -2711,10 +2711,10 @@ class ProfileEVA:
         # One table per return period (table_return_values' own
         # reasoning: few return periods, many months/sectors), each
         # giving level-indexed values for every month/sector column.
-        # The aggregate "Yearly"/"Omni" column is only dropped for
+        # The aggregate "All"/"Omni" column is only dropped for
         # monthly/sectors -- for grouping="omni" it's the sole column
         # and must stay, since dropping it would leave an empty table.
-        drop_cols = ["Yearly", "Omni"] if grouping in ("monthly", "sectors") else []
+        drop_cols = ["All", "Omni"] if grouping in ("monthly", "sectors") else []
         tables = {
             rp: self.table_return_values(
                 return_period=rp, grouping=grouping, method=method,
@@ -2820,7 +2820,7 @@ class ProfileEVA:
         the same way `table_return_values` turns
         UnivariateEVA.table_return_values_final sideways: that method
         fixes one level (it only ever sees one series) and puts
-        month/sector (plus the omni/yearly row) on its index, fitted
+        month/sector (plus the omni/all row) on its index, fitted
         parameters on its columns. Here there are multiple levels, so
         the axis that used to hold month/sector subsets now holds
         levels instead -- and the parameter becomes something you fix
@@ -2850,7 +2850,7 @@ class ProfileEVA:
             Unlike `table_return_values` there is no "omni" option here
             -- `UnivariateEVA.table_model_parameters` itself has no
             "all" grouping, only "month" and "direction", each of which
-            already includes the omni model as its own "Yearly"/"Omni"
+            already includes the omni model as its own "All"/"Omni"
             row.
         method : str
             "AM", "POT", or "IDM" -- passed straight through.
@@ -2877,7 +2877,7 @@ class ProfileEVA:
         pd.DataFrame
             Index = level values, named by the level axis label (e.g.
             "Height (m)"), columns = month/sector labels plus the
-            "Yearly"/"Omni" aggregate column UnivariateEVA always adds.
+            "All"/"Omni" aggregate column UnivariateEVA always adds.
             Values are the requested parameter's fitted value, sourced
             by column from the corresponding subset's actual model,
             exactly as `UnivariateEVA.table_model_parameters`'s own
@@ -3330,7 +3330,7 @@ class ProfileEVA:
                 method=method, dist=dist,
                 return_period_size=return_period_size,
             )
-            worst_case = rp_table["Omni"]
+            worst_case = rp_table["All"]
             target_levels = list(worst_case.index)
 
             df = self._turkstra_series(month=None)

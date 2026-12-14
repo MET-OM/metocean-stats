@@ -184,10 +184,10 @@ class BivariateEVA:
         distribution (fewer events arrive from a narrow month/sector per
         year, so a locally-X-year event there is more common than this
         subset's data would suggest if treated as if it were the whole
-        year). The omni subset itself ("Yearly"/"Omni") always has
+        year). The omni subset itself ("All"/"Omni") always has
         fraction 1.0 -- no correction applies there.
         """
-        if subset in ("Yearly","Omni"):
+        if subset in ("All","Omni"):
             return 1.0
         groups = self.data_monthly if by == "month" else self.data_sectors
         return len(groups[subset]) / len(self.data_omni)
@@ -366,8 +366,8 @@ class BivariateEVA:
 
         Notes
         -----
-        The omni row of `RVE` is looked up as "Omni", "Yearly" or "Annual",
-        in that order. Subsets whose model failed to fit are plotted with
+        The omni row of `RVE` is looked up as "Omni" (direction) or "All"
+        (month). Subsets whose model failed to fit are plotted with
         their data only and marked "(failed to fit)".
 
         Examples
@@ -392,12 +392,10 @@ class BivariateEVA:
                 raise TypeError(f"Expected a single matplotlib.Axes object as ax, got {type(ax)}")
 
             if "Omni" in RVE.index: rve = RVE.loc["Omni"]
-            elif "Yearly" in RVE.index: rve = RVE.loc["Yearly"]
-            elif "Annual" in RVE.index: rve = RVE.loc["Annual"]
-            else: raise ValueError("Could not find Omni, Annual or Yearly in the RVE index, please check.")
+            elif "All" in RVE.index: rve = RVE.loc["All"]
+            else: raise ValueError("Could not find Omni or All in the RVE index, please check.")
 
             self._subplot_isodensity_contours(rve=rve,ax=ax,model=self.model_omni,**contour_kwargs)
-            ax.set_title("Omni")
             return ax
 
         elif by == "month":
@@ -512,7 +510,6 @@ class BivariateEVA:
             self._subplot_contours(
                 ax=ax,model=self.model_omni,periods=periods,
                 state_duration=state_duration,contour_method=contour_method,**contour_kwargs)
-            ax.set_title("Omni")
             return ax
 
         elif by == "month":
@@ -562,7 +559,7 @@ class BivariateEVA:
         ----------
         by : {"month", "direction"}
             Subsets to tabulate. "direction" requires a direction variable. The
-            omni model is added as "Yearly" for month and "Omni" for direction.
+            omni model is added as "All" for month and "Omni" for direction.
         RVE : pandas.DataFrame
             Return values from `table_return_values`, one row per subset.
         range_interval : float, default 0.5
@@ -594,14 +591,14 @@ class BivariateEVA:
 
         if by == "month":
             models = self.models_monthly
-            all_keys = list(self.data_monthly.keys()) + ["Yearly"]
+            all_keys = list(self.data_monthly.keys()) + ["All"]
         elif by == "direction":
             models = self.models_sectors
             all_keys = list(self.data_sectors.keys()) + ["Omni"]
         else:
             raise ValueError(f"models should be month or direction, got {by}")
 
-        models = models | {("Yearly" if by == "month" else "Omni"): self.model_omni}
+        models = models | {("All" if by == "month" else "Omni"): self.model_omni}
 
         var1_cols, rp_labels = self._rve_var1_columns(RVE)
 
@@ -664,7 +661,7 @@ class BivariateEVA:
         ----------
         by : {"month", "direction"}
             Subsets to tabulate. "direction" requires a direction variable. The
-            omni model is added as "Yearly" for month and "Omni" for direction.
+            omni model is added as "All" for month and "Omni" for direction.
         return_periods : list of float
             Return periods, in years. One pair of columns is added per
             period, in the given order.
@@ -727,14 +724,14 @@ class BivariateEVA:
 
         if by == "month":
             models = self.models_monthly
-            all_keys = list(self.data_monthly.keys()) + ["Yearly"]
+            all_keys = list(self.data_monthly.keys()) + ["All"]
         elif by == "direction":
             models = self.models_sectors
             all_keys = list(self.data_sectors.keys()) + ["Omni"]
         else:
             raise ValueError(f"models should be month or direction, got {by}")
 
-        models = models | {("Yearly" if by == "month" else "Omni"): self.model_omni}
+        models = models | {("All" if by == "month" else "Omni"): self.model_omni}
 
         state_duration = self._resolve_state_duration(state_duration)
 
@@ -791,7 +788,7 @@ class BivariateEVA:
         ----------
         by : {"month", "direction"}
             Subsets to tabulate. "direction" requires a direction variable. The
-            omni model is added as "Yearly" for month and "Omni" for direction.
+            omni model is added as "All" for month and "Omni" for direction.
         RVE : pandas.DataFrame
             Return values from `table_return_values`, one row per subset.
 
@@ -816,8 +813,8 @@ class BivariateEVA:
             self._require_direction("table_conditional_return_values(by='direction')")
 
         if by == "month":
-            models = self.models_monthly | {"Yearly":self.model_omni}
-            all_keys = list(self.data_monthly.keys()) + ["Yearly"]
+            models = self.models_monthly | {"All":self.model_omni}
+            all_keys = list(self.data_monthly.keys()) + ["All"]
         elif by == "direction":
             models = self.models_sectors | {"Omni":self.model_omni}
             all_keys = list(self.data_sectors.keys()) + ["Omni"]
@@ -860,7 +857,7 @@ class BivariateEVA:
         ----------
         by : {"month", "direction"}
             Subsets to tabulate. "direction" requires a direction variable. The
-            omni model is added as "Yearly" for month and "Omni" for direction.
+            omni model is added as "All" for month and "Omni" for direction.
         return_periods : list of float
             Return periods, in years.
         state_duration : float, optional
@@ -885,7 +882,7 @@ class BivariateEVA:
         corrected by that subset's share of `data_omni` before being handed
         to the contour method -- mirroring `UnivariateEVA`'s
         `exposure_fraction` correction for POT/IDM subset models. The omni
-        subset ("Yearly"/"Omni") is unaffected (fraction 1.0). See
+        subset ("All"/"Omni") is unaffected (fraction 1.0). See
         `_exposure_fraction`.
 
         Examples
@@ -902,8 +899,8 @@ class BivariateEVA:
             self._require_direction("table_return_values(by='direction')")
 
         if by == "month":
-            models = self.models_monthly | {"Yearly":self.model_omni}
-            all_keys = list(self.data_monthly.keys()) + ["Yearly"]
+            models = self.models_monthly | {"All":self.model_omni}
+            all_keys = list(self.data_monthly.keys()) + ["All"]
         elif by == "direction":
             models = self.models_sectors | {"Omni":self.model_omni}
             all_keys = list(self.data_sectors.keys()) + ["Omni"]
@@ -942,7 +939,7 @@ class BivariateEVA:
         ----------
         by : {"month", "direction"}
             Subsets to tabulate. "direction" requires a direction variable. The
-            omni model is added as "Yearly" for month and "Omni" for direction.
+            omni model is added as "All" for month and "Omni" for direction.
 
         Returns
         -------
@@ -963,8 +960,8 @@ class BivariateEVA:
             self._require_direction("table_model_parameters(by='direction')")
 
         if by == "month":
-            models = self.models_monthly | {"Yearly":self.model_omni}
-            all_keys = list(self.data_monthly.keys()) + ["Yearly"]
+            models = self.models_monthly | {"All":self.model_omni}
+            all_keys = list(self.data_monthly.keys()) + ["All"]
         elif by == "direction":
             models = self.models_sectors | {"Omni":self.model_omni}
             all_keys = list(self.data_sectors.keys()) + ["Omni"]

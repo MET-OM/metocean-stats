@@ -860,7 +860,6 @@ class UnivariateEVA:
             elif not isinstance(ax,plt.Axes):
                 raise TypeError(f"Expected a single matplotlib.Axes object as ax, got {type(ax)}")
             self._subplot_return_value_comparison(self.models_omni,return_periods,ax=ax,**kwargs)
-            ax.set_title("Omni",y=titlepos)
             return ax
         elif by == "month":
             models = self.models_monthly
@@ -1095,7 +1094,6 @@ class UnivariateEVA:
                 method,model,dist_label,return_periods,duration=duration,poisson_correction=poisson_correction,
                 alphas=alphas,samples=samples,
                 cmap=cmap,table_scale=table_scale,table_flip=table_flip,ax=ax)
-            ax.set_title("Omni",y=titlepos)
             return ax
 
         elif by == "month":
@@ -1135,7 +1133,7 @@ class UnivariateEVA:
         ----------
         by : {"month", "direction"}
             Subsets to tabulate. "direction" requires a direction variable.
-            The omni model is added as the last row, labelled "Yearly" for
+            The omni model is added as the last row, labelled "All" for
             month and "Omni" for direction.
         method : {"AM", "POT", "IDM"}
             Extremes method.
@@ -1167,8 +1165,8 @@ class UnivariateEVA:
             self._require_direction("table_model_parameters(by='direction')")
 
         if by == "month": 
-            models = self.models_monthly | {"Yearly":self.models_omni}
-            thresholds = self.th_monthly | {"Yearly":self.th_omni} 
+            models = self.models_monthly | {"All":self.models_omni}
+            thresholds = self.th_monthly | {"All":self.th_omni} 
         elif by == "direction": 
             models = self.models_sectors | {"Omni":self.models_omni}
             thresholds = self.th_sectors | {"Omni":self.th_omni}
@@ -1205,8 +1203,8 @@ class UnivariateEVA:
         ----------
         by : {"all", "month", "direction"}
             Subsets to tabulate. "direction" requires a direction variable.
-            The omni model is added as the last row, labelled "Yearly" for
-            month and "Omni" for direction.
+            The omni model is added as the last row, labelled "All" for
+            "all"/month and "Omni" for direction.
         method : {"AM", "POT", "IDM"}
             Extremes method.
         dist : str
@@ -1253,9 +1251,9 @@ class UnivariateEVA:
             self._require_direction("table_return_values_final(by='direction')")
 
         if by == "all":
-            models = {"Omni":self.models_omni}
+            models = {"All":self.models_omni}
         elif by == "month": 
-            models = self.models_monthly | {"Yearly":self.models_omni}
+            models = self.models_monthly | {"All":self.models_omni}
         elif by == "direction": 
             models = self.models_sectors | {"Omni":self.models_omni}
         else: raise ValueError(f"by should be one of [all,month,direction], got {by}")
