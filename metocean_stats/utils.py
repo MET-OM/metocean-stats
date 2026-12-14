@@ -743,20 +743,26 @@ def uv_to_dirmag(u, v, going_to=True):
 
 def _extend_xlim_to_zero(ax: "plt.Axes") -> None:
     """
-    Extend the x-axis limits to include 0.
+    Extend the x-axis limits to include 0, preserving the existing
+    low/high order -- so this is safe to call after ax.invert_xaxis()
+    (where get_xlim()'s first value is the larger one) without silently
+    un-inverting the axis.
     """
-    xlim = ax.get_xlim()
-    if xlim[0] > 0 and xlim[1] > 0:
-        ax.set_xlim([0, xlim[1]])
-    elif xlim[0] < 0 and xlim[1] < 0:
-        ax.set_xlim([xlim[0], 0])
+    lo, hi = ax.get_xlim()
+    if lo > 0 and hi > 0:
+        ax.set_xlim([0, hi] if lo < hi else [lo, 0])
+    elif lo < 0 and hi < 0:
+        ax.set_xlim([lo, 0] if lo < hi else [0, hi])
 
 def _extend_ylim_to_zero(ax: "plt.Axes") -> None:
     """
-    Extend the x-axis limits to include 0.
+    Extend the y-axis limits to include 0, preserving the existing
+    low/high order -- so this is safe to call after ax.invert_yaxis()
+    (e.g. for depth-convention profile plots, where get_ylim()'s first
+    value is the larger one) without silently un-inverting the axis.
     """
-    ylim = ax.get_ylim()
-    if ylim[0] > 0 and ylim[1] > 0:
-        ax.set_ylim([0, ylim[1]])
-    elif ylim[0] < 0 and ylim[1] < 0:
-        ax.set_ylim([ylim[0], 0])
+    lo, hi = ax.get_ylim()
+    if lo > 0 and hi > 0:
+        ax.set_ylim([0, hi] if lo < hi else [lo, 0])
+    elif lo < 0 and hi < 0:
+        ax.set_ylim([lo, 0] if lo < hi else [0, hi])
