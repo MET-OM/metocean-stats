@@ -1150,7 +1150,7 @@ class ProfileTimeSeries:
         pd.DataFrame
             Index = level values for var's level dimension (or `levels`,
             if given). Columns are statistic names when by="all", or
-            group labels (+ "All") otherwise.
+            group labels (+ "All", or "Omni" for by="direction") otherwise.
 
         Examples
         --------
@@ -1208,7 +1208,7 @@ class ProfileTimeSeries:
             by, var, level_dim,
             direction=direction, sectors=sectors, seasons=seasons,
         )
-        groups["All"] = self._profile_var_as_dataframe(var, level_dim)
+        groups["Omni" if by == "direction" else "All"] = self._profile_var_as_dataframe(var, level_dim)
 
         table = pd.DataFrame({
             label: _reduce(g, stats)[stats[0]] for label, g in groups.items()
@@ -1498,7 +1498,7 @@ class ProfileTimeSeries:
                 var=var, by=by, stat=s, direction=direction,
                 sectors=sectors, seasons=seasons, levels=levels, interp=interp,
                 stat_interp=stat_interp, min_samples=min_samples,
-            ).drop(columns="All", errors="ignore")
+            ).drop(columns=["All", "Omni"], errors="ignore")
             for s in stats
         }
 

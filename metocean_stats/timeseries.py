@@ -781,8 +781,9 @@ class TimeSeries:
         Returns
         -------
         pd.DataFrame
-            Groups as rows (+ "All"), statistics as columns, in the
-            standardised order produced by `utils.aggregate_statistics`.
+            Groups as rows (+ "All", or "Omni" for by="direction"),
+            statistics as columns, in the standardised order produced by
+            `utils.aggregate_statistics`.
 
         Examples
         --------
@@ -802,9 +803,9 @@ class TimeSeries:
         var = self._resolve_variable(variable, default=self.primary).col
 
         # --- build groups ---------------------------------------------------- #
-        groups        = self._get_groups(by, var, sectors=sectors, seasons=seasons,
+        groups = self._get_groups(by, var, sectors=sectors, seasons=seasons,
                                         step=step, direction=direction)
-        groups["All"] = self.data[var].dropna()
+        groups["Omni" if by == "direction" else "All"] = self.data[var].dropna()
 
         # --- aggregation ----------------------------------------------------- #
         n_total = len(self.data)
@@ -841,7 +842,7 @@ class TimeSeries:
         ----------
         For by="direction", values are P(dir=d and X <= x): the conditional
         CDF scaled by the sector frequency. The threshold at or above the data
-        maximum gives P(dir=d) in each sector column. The "All" column is the
+        maximum gives P(dir=d) in each sector column. The "Omni" column is the
         marginal CDF.
         For other groupings, values are P(X <= x | group). The threshold at or
         above the data maximum gives 100 in each group.
@@ -874,8 +875,9 @@ class TimeSeries:
         Returns
         -------
         pd.DataFrame
-            Thresholds as index, groups + "All" as columns. Values in percent
-            (float), or as rounded-down strings if `rounding` is given.
+            Thresholds as index, groups + "All" (or "Omni" for
+            by="direction") as columns. Values in percent (float), or as
+            rounded-down strings if `rounding` is given.
 
         Examples
         --------
@@ -921,7 +923,7 @@ class TimeSeries:
             else:
                 result[label] = [100 * (grp <= t).mean() for t in thresholds]
 
-        result["All"] = [100 * (s_all <= t).mean() for t in thresholds]
+        result["Omni" if by == "direction" else "All"] = [100 * (s_all <= t).mean() for t in thresholds]
 
         index_labels = [f"<{t:.10g}" for t in thresholds]
         df = pd.DataFrame(result, index=pd.Index(index_labels, name=var.short_label))
@@ -1114,7 +1116,8 @@ class TimeSeries:
         -------
         pd.DataFrame
             Rows are groups, columns are statistics (min, mean, max, ...).
-            An "All" row with overall statistics is appended.
+            An "All" row with overall statistics is appended ("Omni" for
+            by="direction").
             Dropped year blocks are listed in a warning.
 
         Examples
@@ -1246,9 +1249,9 @@ class TimeSeries:
             for label, max_series in maxima_series.items():
                 records[label] = aggregate_statistics(max_series, stats, interp=interp)
 
-        # "All": stats of the true annual maxima, not a pool of the
+        # "All"/"Omni": stats of the true annual maxima, not a pool of the
         # per-month/per-sector maxima above.
-        records["All"] = aggregate_statistics(annual_maxima, stats, interp=interp)
+        records["Omni" if by == "direction" else "All"] = aggregate_statistics(annual_maxima, stats, interp=interp)
 
         df = pd.DataFrame(records).T  # Transpose: groups as rows, stats as columns
 
@@ -1534,8 +1537,8 @@ class TimeSeries:
         Returns
         -------
         pd.DataFrame
-            Groups as rows, metrics as columns (always includes an ``"All"``
-            row for the pooled trend). Slope units are
+            Groups as rows, metrics as columns (always includes an "All"
+            row for the pooled trend, "Omni" for by="direction"). Slope units are
             [variable unit / ``per`` years]. When grouping by a continuous
             variable, groups with all-NaN metrics are dropped.
 
@@ -1712,7 +1715,7 @@ class TimeSeries:
         # Build groups and assemble output                                     #
         # ------------------------------------------------------------------ #
         groups        = self._get_groups(by, col, sectors=sectors, seasons=seasons, step=step)
-        groups["All"] = self.data[col].dropna()
+        groups["Omni" if by == "direction" else "All"] = self.data[col].dropna()
 
         df = pd.DataFrame(
             {label: _fit(label, s) for label, s in groups.items()}
@@ -2365,7 +2368,7 @@ class TimeSeries:
                 sectors=sectors, seasons=seasons, step=step,
                 interp=interp, min_samples=min_samples,
             ).T
-            df = df.drop(columns="All", errors="ignore")
+            df = df.drop(columns=["All", "Omni"], errors="ignore")
 
             row_labels = [s for s in stats if s in df.index]
 

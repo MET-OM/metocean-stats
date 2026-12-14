@@ -645,7 +645,8 @@ class WeatherWindow:
         Returns
         -------
         pandas.DataFrame
-            Groups as rows, with an ``"All"`` row, statistics as columns.
+            Groups as rows, with an ``"All"`` row (``"Omni"`` for
+            by="direction"), statistics as columns.
 
         Raises
         ------
@@ -697,7 +698,7 @@ class WeatherWindow:
             seasons=seasons,
             step=step,
         )
-        groups["All"] = self.result[metric].dropna()
+        groups["Omni" if by == "direction" else "All"] = self.result[metric].dropna()
         
         # Aggregation
         n_total = len(self.result)
@@ -1088,9 +1089,11 @@ class WeatherWindow:
         # This is the natural shape for plotting: x = categories, lines = stats
         stats_df = stats_df.T
 
-        # Split "All" off — shown in table but not plotted on x-axis
-        cat_rows  = [r for r in stats_df.index if r != "All"]
-        all_row   = stats_df.loc["All"] if "All" in stats_df.index else None
+        # Split the pooled aggregate row off ("All", or "Omni" for
+        # by="direction") — shown in table but not plotted on x-axis
+        agg_label = "Omni" if by == "direction" else "All"
+        cat_rows  = [r for r in stats_df.index if r != agg_label]
+        all_row   = stats_df.loc[agg_label] if agg_label in stats_df.index else None
         plot_df   = stats_df.loc[cat_rows]
 
         # Columns that have a time unit → plotted as lines
