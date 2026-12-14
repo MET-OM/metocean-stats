@@ -627,8 +627,10 @@ class UnivariateEVA:
             ``linestyle``.
         table_kwargs : dict, optional
             Keyword arguments for the return value table. The key
-            ``include`` (default True) shows or hides the table, and
-            ``rp_index`` (default True) puts return periods on the rows.
+            ``include`` (default True) shows or hides the table,
+            ``rp_index`` (default True) puts return periods on the rows,
+            and ``float_format`` (default ".1f") sets the number format
+            for the table's values.
         legend_kwargs : dict, optional
             Keyword arguments for the legend. The key ``standing`` (default
             False) places the legend in the upper left corner. Otherwise it
@@ -650,7 +652,7 @@ class UnivariateEVA:
         plot_kwargs_AM = {"cmap":"winter","linestyle":"-"}    | plot_kwargs_AM
         plot_kwargs_POT = {"cmap":"autumn","linestyle":"--"}  | plot_kwargs_POT
         plot_kwargs_IDM = {"cmap":"copper","linestyle":":"}   | plot_kwargs_IDM
-        table_kwargs = {"include":True,"loc":"top","rp_index":True,"bbox":[0,1,1,0.07*len(return_periods)]} | table_kwargs
+        table_kwargs = {"include":True,"loc":"top","rp_index":True,"float_format":".1f","bbox":[0,1,1,0.07*len(return_periods)]} | table_kwargs
         legend_kwargs = {"standing":False} | legend_kwargs
 
         # Legend
@@ -781,7 +783,8 @@ class UnivariateEVA:
         if table_kwargs.pop("include",False):
             RVE = pd.DataFrame(RVE,index=[f"{rp}-year" for rp in return_periods])
             RVE.columns = [f"{self.dist_name_map(c[1],True)} ({c[0]})" for c in RVE.columns]
-            def strformat(cell): return f"{cell:.1f}"
+            fmt = table_kwargs.pop("float_format")
+            def strformat(cell): return f"{cell:{fmt}}"
             RVE = RVE.map(strformat).replace("-inf","-")
             rp_index = table_kwargs.pop("rp_index")
             RVE = RVE if rp_index else RVE.T
@@ -893,6 +896,7 @@ class UnivariateEVA:
             cmap="viridis",
             table_scale = 0.07,
             table_flip = False,
+            table_float_format = ".1f",
             ax=None):
         """
         Plot return value curves with bootstrapped confidence bands on one axes.
@@ -927,6 +931,8 @@ class UnivariateEVA:
             to omit the table.
         table_flip : bool, default False
             Transpose the table.
+        table_float_format : str, default ".1f"
+            Format spec (as used in an f-string) for the table's values.
         ax : matplotlib.axes.Axes, optional
             Axes to draw on. A new figure is created if None.
 
@@ -990,7 +996,7 @@ class UnivariateEVA:
         table = table.sort_index(axis=1)
         table.columns = [f"{p:.1f}%" if abs(p-50)>0.001 else "Fitted" for p in table.columns]
         if table_flip: table = table.T
-        def float_format(float): return f"{float:.1f}"
+        def float_format(float): return f"{float:{table_float_format}}"
         table = table.map(float_format)
         if table_scale: ax.table(table,loc="top",bbox=[0,1,1,table_scale*table.shape[0]])
 
@@ -1011,6 +1017,7 @@ class UnivariateEVA:
             cmap = "viridis",
             table_scale = 0.07,
             table_flip = False,
+            table_float_format = ".1f",
             samples = 200,
             ):
         """
@@ -1048,6 +1055,8 @@ class UnivariateEVA:
             to omit the table.
         table_flip : bool, default False
             Transpose the table.
+        table_float_format : str, default ".1f"
+            Format spec (as used in an f-string) for the table's values.
         samples : int, default 200
             Number of bootstrap samples.
 
@@ -1093,7 +1102,7 @@ class UnivariateEVA:
             self._subplot_return_value_confidence(
                 method,model,dist_label,return_periods,duration=duration,poisson_correction=poisson_correction,
                 alphas=alphas,samples=samples,
-                cmap=cmap,table_scale=table_scale,table_flip=table_flip,ax=ax)
+                cmap=cmap,table_scale=table_scale,table_flip=table_flip,table_float_format=table_float_format,ax=ax)
             return ax
 
         elif by == "month":
@@ -1111,7 +1120,7 @@ class UnivariateEVA:
             self._subplot_return_value_confidence(
                 method,model,dist_label,return_periods,duration=duration,poisson_correction=poisson_correction,
                 alphas=alphas,samples=samples,
-                cmap=cmap,table_scale=table_scale,table_flip=table_flip,ax=ax[i])
+                cmap=cmap,table_scale=table_scale,table_flip=table_flip,table_float_format=table_float_format,ax=ax[i])
             ax[i].set_title(f"{subset}",y=titlepos)
 
         for fig in figures:
