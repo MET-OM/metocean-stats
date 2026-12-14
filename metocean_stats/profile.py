@@ -1618,7 +1618,7 @@ class ProfileTimeSeries:
         For by="direction", values are P(dir=d and X <= x): the
         conditional CDF scaled by the sector frequency. The threshold at
         or above the resolved series' maximum gives P(dir=d) in each
-        sector column. The "All" column is the marginal CDF.
+        sector column. The "Omni" column is the marginal CDF.
         For other groupings, values are P(X <= x | group). The
         threshold at or above the resolved series' maximum gives 100 in
         each group.
@@ -1679,8 +1679,9 @@ class ProfileTimeSeries:
         -------
         pd.DataFrame
             Thresholds as index (name = `var`'s short label), groups +
-            "All" as columns (name = `by`). Values in percent (float),
-            or as rounded-down strings if `rounding` is given.
+            "All" (or "Omni" for by="direction") as columns (name =
+            `by`). Values in percent (float), or as rounded-down strings
+            if `rounding` is given.
 
         Examples
         --------
@@ -1757,7 +1758,7 @@ class ProfileTimeSeries:
                 result[label] = [100 * (grp <= t).mean() * sector_freq for t in thresholds]
             else:
                 result[label] = [100 * (grp <= t).mean() for t in thresholds]
-        result["All"] = [100 * (s_all <= t).mean() for t in thresholds]
+        result["Omni" if by == "direction" else "All"] = [100 * (s_all <= t).mean() for t in thresholds]
 
         index_labels = [f"<{t:.10g}" for t in thresholds]
         table = pd.DataFrame(result, index=pd.Index(index_labels, name=var_meta.short_label))
